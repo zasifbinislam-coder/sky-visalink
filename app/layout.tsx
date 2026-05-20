@@ -61,6 +61,33 @@ export const metadata: Metadata = {
   category: "travel",
 };
 
+const travelAgencySchema = {
+  "@context": "https://schema.org",
+  "@type": "TravelAgency",
+  name: "SKY VISALink",
+  alternateName: "SKY VISA Link",
+  url: SITE_URL,
+  logo: `${SITE_URL}/logo.jpg`,
+  description: SITE_DESC,
+  telephone: "+60 11-6912 9162",
+  email: "skyvisalink@gmail.com",
+  address: {
+    "@type": "PostalAddress",
+    addressCountry: "MY",
+  },
+  areaServed: ["BD", "MY", "Asia"],
+  knowsLanguage: ["en", "bn", "ms"],
+  sameAs: ["https://www.facebook.com/profile.php?id=61589069131768"],
+  makesOffer: [
+    { "@type": "Offer", category: "Tourist Visa" },
+    { "@type": "Offer", category: "Student Visa" },
+    { "@type": "Offer", category: "Work Permit Visa" },
+    { "@type": "Offer", category: "Tour Packages" },
+    { "@type": "Offer", category: "Air Ticketing" },
+    { "@type": "Offer", category: "Hotel Reservation" },
+  ],
+};
+
 export default function RootLayout({
   children,
 }: {
@@ -68,6 +95,13 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" className={`${inter.variable} ${outfit.variable}`}>
+      <head>
+        <script
+          type="application/ld+json"
+          // eslint-disable-next-line react/no-danger
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(travelAgencySchema) }}
+        />
+      </head>
       <body className="font-sans antialiased">
         {children}
         <WhatsAppButton />
