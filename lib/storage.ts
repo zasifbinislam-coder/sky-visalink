@@ -29,6 +29,13 @@ export const hasBlob = Boolean(process.env.BLOB_READ_WRITE_TOKEN);
 // JSON KV — read/write JSON-serialisable values
 // ──────────────────────────────────────────────────────────────────────────
 
+export class StorageUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "StorageUnavailableError";
+  }
+}
+
 async function readFileJson<T>(file: string, fallback: T): Promise<T> {
   try {
     const raw = await fs.readFile(path.join(DATA_DIR, file), "utf8");
@@ -49,10 +56,12 @@ async function writeFileJson<T>(file: string, data: T): Promise<void> {
   } catch (err: unknown) {
     const code = (err as NodeJS.ErrnoException)?.code;
     if (code === "EROFS" || code === "EACCES" || code === "EPERM") {
-      console.warn(
-        `[storage] Skipping FS write of ${file} (${code}) — read-only filesystem.`,
+      // Do NOT swallow this: callers (inquiries, password change, admin edits)
+      // would otherwise report success for data that was never saved.
+      throw new StorageUnavailableError(
+        `Cannot save ${file}: filesystem is read-only (${code}). ` +
+          "Configure Vercel KV (KV_REST_API_URL / KV_REST_API_TOKEN).",
       );
-      return;
     }
     throw err;
   }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { addInquiry, type InquirySource, type InquiryVisaType } from "@/lib/store";
 import { sendEmail, inquiryAdminEmail } from "@/lib/email";
+import { clientIp, rateLimited } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
 
@@ -20,7 +21,20 @@ const VALID_SOURCES: InquirySource[] = [
   "book-consultant",
 ];
 
+/** Trim and bound a free-text field so one request can't bloat storage. */
+function field(v: unknown, max: number): string | undefined {
+  if (v === undefined || v === null || v === "") return undefined;
+  const s = String(v).trim().slice(0, max);
+  return s || undefined;
+}
+
 export async function POST(req: Request) {
+  if (rateLimited(`inq:${clientIp(req)}`, 6, 10 * 60 * 1000)) {
+    return NextResponse.json(
+      { error: "Too many requests. Please try again later." },
+      { status: 429 },
+    );
+  }
   let body: Record<string, unknown>;
   try {
     body = await req.json();
@@ -43,49 +57,52 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid source" }, { status: 400 });
   }
 
-  const name = String(body.name ?? "").trim();
-  const phone = String(body.phone ?? "").trim();
+  const name = field(body.name, 120) ?? "";
+  const phone = field(body.phone, 30) ?? "";
   if (!name || !phone) {
     return NextResponse.json(
       { error: "Name and phone are required" },
       { status: 400 },
     );
   }
+  const num = (v: unknown, max: number): number | undefined => {
+    const n = typeof v === "number" ? v : v ? Number(v) : NaN;
+    return Number.isFinite(n) && n >= 0 && n <= max ? n : undefined;
+  };
 
-  const item = await addInquiry({
-    visaType,
-    source,
-    name,
-    phone,
-    email: body.email ? String(body.email).trim() : undefined,
-    country: body.country ? String(body.country).trim() : undefined,
-    countrySlug: body.countrySlug
-      ? String(body.countrySlug).trim()
-      : undefined,
-    passport: body.passport ? String(body.passport).trim() : undefined,
-    travellers:
-      typeof body.travellers === "number"
-        ? body.travellers
-        : body.travellers
-          ? Number(body.travellers) || undefined
-          : undefined,
-    travelDate: body.travelDate ? String(body.travelDate).trim() : undefined,
-    travelClass: body.travelClass
-      ? String(body.travelClass).trim()
-      : undefined,
-    estimatePrice:
-      typeof body.estimatePrice === "number"
-        ? body.estimatePrice
-        : body.estimatePrice
-          ? Number(body.estimatePrice) || undefined
-          : undefined,
-    purpose: body.purpose ? String(body.purpose).trim() : undefined,
-    message: body.message ? String(body.message).trim() : undefined,
-  });
+  let item;
+  try {
+    item = await addInquiry({
+      visaType,
+      source,
+      name,
+      phone,
+      email: field(body.email, 160),
+      country: field(body.country, 80),
+      countrySlug: field(body.countrySlug, 80),
+      passport: field(body.passport, 80),
+      travellers: num(body.travellers, 100),
+      travelDate: field(body.travelDate, 40),
+      travelClass: field(body.travelClass, 40),
+      estimatePrice: num(body.estimatePrice, 1e9),
+      purpose: field(body.purpose, 300),
+      message: field(body.message, 3000),
+    });
+  } catch (err) {
+    // Never tell the visitor "received" if nothing was stored.
+    console.error("[/api/inquiries] could not store inquiry:", err);
+    return NextResponse.json(
+      {
+        error:
+          "We could not record your inquiry right now. Please call or WhatsApp us.",
+      },
+      { status: 503 },
+    );
+  }
 
-  // Fire-and-forget admin notification. Never block the customer's success
-  // response on SMTP — the inquiry is safely persisted regardless.
-  sendEmail({
+  // Admin notification is best-effort (the inquiry is already stored), but we
+  // await it so the serverless function isn't frozen mid-send.
+  await sendEmail({
     to: ADMIN_EMAIL,
     subject: `🆕 ${visaType} inquiry · ${name} · ${phone}`,
     html: inquiryAdminEmail({

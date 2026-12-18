@@ -1,9 +1,16 @@
 import { NextResponse } from "next/server";
 import { checkCredentials, issueToken, setSessionCookie } from "@/lib/auth";
+import { clientIp, rateLimited } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
 
 export async function POST(req: Request) {
+  if (rateLimited(`login:${clientIp(req)}`, 8, 15 * 60 * 1000)) {
+    return NextResponse.json(
+      { error: "Too many login attempts. Try again later." },
+      { status: 429 },
+    );
+  }
   let body: { username?: string; password?: string };
   try {
     body = await req.json();
@@ -14,8 +21,8 @@ export async function POST(req: Request) {
     );
   }
 
-  const username = (body.username ?? "").trim();
-  const password = body.password ?? "";
+  const username = String(body.username ?? "").trim().slice(0, 100);
+  const password = String(body.password ?? "").slice(0, 200);
 
   if (!username || !password) {
     return NextResponse.json(

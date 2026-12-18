@@ -13,8 +13,12 @@ const SESSION_TTL_MS = 7 * ONE_DAY;
 
 const CREDENTIALS_KEY = "credentials";
 
-// Security code required to change the admin password — Sir's policy.
-export const PASSWORD_CHANGE_SECURITY_CODE = "REMOVED-CODE";
+// Extra code required to change the admin password. It must come from the
+// PASSWORD_CHANGE_SECURITY_CODE env var — never hardcode it in source.
+function passwordChangeCode(): string | null {
+  const c = process.env.PASSWORD_CHANGE_SECURITY_CODE;
+  return c && c.length >= 6 ? c : null;
+}
 
 function secret(): string {
   const s = process.env.AUTH_SECRET;
@@ -203,7 +207,15 @@ export async function changePassword(
   newPassword: string,
   securityCode: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  if (securityCode !== PASSWORD_CHANGE_SECURITY_CODE) {
+  const expectedCode = passwordChangeCode();
+  if (!expectedCode) {
+    return {
+      ok: false,
+      error:
+        "Password change is disabled: set PASSWORD_CHANGE_SECURITY_CODE (min 6 chars) in the server environment.",
+    };
+  }
+  if (!constantTimeStringEquals(securityCode, expectedCode)) {
     return { ok: false, error: "Invalid security code" };
   }
   if (!newPassword || newPassword.length < 6) {

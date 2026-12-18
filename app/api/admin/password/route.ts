@@ -1,9 +1,16 @@
 import { NextResponse } from "next/server";
 import { changePassword } from "@/lib/auth";
+import { clientIp, rateLimited } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
 
 export async function POST(req: Request) {
+  if (rateLimited(`pw:${clientIp(req)}`, 5, 15 * 60 * 1000)) {
+    return NextResponse.json(
+      { error: "Too many attempts. Try again later." },
+      { status: 429 },
+    );
+  }
   let body: {
     currentPassword?: string;
     newPassword?: string;
